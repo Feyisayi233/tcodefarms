@@ -1,18 +1,30 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Calendar, FileText, Egg } from "lucide-react";
 
 export default function ReportsPage() {
+  // This page is prerendered as static HTML, so a date computed during render
+  // would be frozen at build time. Compute it in the browser after mount instead.
+  const [today, setToday] = useState<string | null>(null);
+
+  useEffect(() => {
+    setToday(
+      new Date().toLocaleDateString("en-NG", {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+        timeZone: "Africa/Lagos",
+      })
+    );
+  }, []);
+
   const reports = [
     {
       id: 1,
       title: "Farm Report Coming Soon",
-      date: new Date().toLocaleDateString("en-NG", {
-        year: "numeric",
-        month: "long",
-        day: "numeric",
-      }),
+      date: today,
       excerpt:
         "Daily farm reports will be posted here to keep you updated on our production, health status, and farm activities.",
     },
@@ -89,7 +101,8 @@ export default function ReportsPage() {
                     <div className="w-6 h-6 rounded-lg bg-[#008751]/10 flex items-center justify-center">
                       <Calendar className="h-3 w-3 text-[#008751]" />
                     </div>
-                    <span>{report.date}</span>
+                    {/* Non-breaking space holds the line height until the date is set */}
+                    <span>{report.date ?? " "}</span>
                   </div>
                   <h3 className="text-xl font-bold text-gray-900 mb-3 gradient-text">
                     {report.title}
