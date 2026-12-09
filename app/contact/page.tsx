@@ -9,6 +9,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { Toast } from "@/components/ui/toast";
+import { FormSendError } from "@/components/form-send-error";
+import { submitToFormspree, whatsappFallbackUrl } from "@/lib/forms";
 import { Phone, Mail, MapPin, MessageCircle, Clock, Egg } from "lucide-react";
 
 const contactSchema = z.object({
@@ -22,6 +24,8 @@ type ContactFormData = z.infer<typeof contactSchema>;
 
 export default function ContactPage() {
   const [showToast, setShowToast] = useState(false);
+  // WhatsApp link with the visitor's details, set when sending fails
+  const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const {
     register,
     handleSubmit,
@@ -32,43 +36,27 @@ export default function ContactPage() {
   });
 
   const onSubmit = async (data: ContactFormData) => {
-    try {
-      const formspreeId = process.env.NEXT_PUBLIC_FORMSPREE_CONTACT_FORM_ID;
-      if (formspreeId) {
-        const response = await fetch(`https://formspree.io/f/${formspreeId}`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify(data),
-        });
+    setFallbackUrl(null);
+    const result = await submitToFormspree(
+      process.env.NEXT_PUBLIC_FORMSPREE_CONTACT_FORM_ID,
+      { ...data, _subject: `Website enquiry from ${data.name}` }
+    );
 
-        if (!response.ok) {
-          throw new Error(`Form submission failed: ${response.status}`);
-        }
-      }
-
-      if (typeof window !== "undefined") {
-        try {
-          const contacts = JSON.parse(localStorage.getItem("contacts") || "[]");
-          contacts.push({
-            ...data,
-            date: new Date().toISOString(),
-          });
-          localStorage.setItem("contacts", JSON.stringify(contacts));
-        } catch (storageError) {
-          console.error("Failed to save to localStorage:", storageError);
-        }
-      }
-
+    if (result.ok) {
       setShowToast(true);
       reset();
-    } catch (error) {
-      console.error("Failed to submit contact form:", error instanceof Error ? error.message : String(error));
-      setShowToast(true);
-      reset();
+      return;
     }
+
+    // Keep the visitor's input and offer WhatsApp so the enquiry isn't lost
+    setFallbackUrl(
+      whatsappFallbackUrl("Hello Tcode Farms! I tried to send this from your website:", {
+        Name: data.name,
+        Email: data.email,
+        Phone: data.phone,
+        Message: data.message,
+      })
+    );
   };
 
   return (
@@ -197,6 +185,8 @@ export default function ContactPage() {
                 >
                   {isSubmitting ? "Sending..." : "Send Message →"}
                 </Button>
+
+                {fallbackUrl && <FormSendError whatsappUrl={fallbackUrl} />}
               </form>
             </motion.div>
 

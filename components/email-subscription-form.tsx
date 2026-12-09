@@ -5,8 +5,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Toast } from "@/components/ui/toast";
+import { FormSendError } from "@/components/form-send-error";
+import { submitToFormspree, whatsappFallbackUrl } from "@/lib/forms";
 
 const emailSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
@@ -19,7 +21,12 @@ interface EmailSubscriptionFormProps {
 }
 
 export function EmailSubscriptionForm({ productName }: EmailSubscriptionFormProps) {
+  // Unique per instance: this form appears more than once on a page
+  const inputId = useId();
+  const errorId = `${inputId}-error`;
   const [showToast, setShowToast] = useState(false);
+  // WhatsApp link with the visitor's details, set when sending fails
+  const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const {
     register,
     handleSubmit,
@@ -30,74 +37,49 @@ export function EmailSubscriptionForm({ productName }: EmailSubscriptionFormProp
   });
 
   const onSubmit = async (data: EmailFormData) => {
-    try {
-      // Send to Formspree
-      const formspreeId = process.env.NEXT_PUBLIC_FORMSPREE_SUBSCRIPTION_FORM_ID;
-      if (formspreeId) {
-        const response = await fetch(`https://formspree.io/f/${formspreeId}`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({
-            email: data.email,
-            product: productName,
-            _subject: `Email Subscription: ${productName}`,
-          }),
-        });
-        
-        if (!response.ok) {
-          throw new Error(`Form submission failed: ${response.status}`);
-        }
+    setFallbackUrl(null);
+    const result = await submitToFormspree(
+      process.env.NEXT_PUBLIC_FORMSPREE_SUBSCRIPTION_FORM_ID,
+      {
+        email: data.email,
+        product: productName,
+        _subject: `Email Subscription: ${productName}`,
       }
+    );
 
-      // Backup to localStorage
-      if (typeof window !== "undefined") {
-        try {
-          const subscriptions = JSON.parse(
-            localStorage.getItem("emailSubscriptions") || "[]"
-          );
-          subscriptions.push({
-            email: data.email,
-            product: productName,
-            date: new Date().toISOString(),
-          });
-          localStorage.setItem("emailSubscriptions", JSON.stringify(subscriptions));
-        } catch (storageError) {
-          console.error("Failed to save to localStorage:", storageError);
-        }
-      }
-
+    if (result.ok) {
       setShowToast(true);
       reset();
-    } catch (error) {
-      console.error("Failed to submit subscription form:", error instanceof Error ? error.message : String(error));
-      // Still show success to user even if Formspree fails
-      // (localStorage backup will preserve the data)
-      setShowToast(true);
-      reset();
+      return;
     }
+
+    // Keep the visitor's input and offer WhatsApp so the request isn't lost
+    setFallbackUrl(
+      whatsappFallbackUrl(
+        `Hello Tcode Farms! Please let me know when ${productName} are available.`,
+        { Email: data.email }
+      )
+    );
   };
 
   return (
     <>
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <div>
-          <label htmlFor="email-subscription" className="sr-only">
+          <label htmlFor={inputId} className="sr-only">
             Email address for {productName} subscription
           </label>
           <Input
-            id="email-subscription"
+            id={inputId}
             type="email"
             placeholder="Enter your email address"
             {...register("email")}
             className="w-full bg-white border-gray-300 text-gray-900 placeholder:text-gray-400 focus:border-[#008751] focus:ring-[#008751]"
             aria-invalid={errors.email ? "true" : "false"}
-            aria-describedby={errors.email ? "email-error" : undefined}
+            aria-describedby={errors.email ? errorId : undefined}
           />
           {errors.email && (
-            <p id="email-error" className="mt-1 text-sm text-red-500" role="alert">
+            <p id={errorId} className="mt-1 text-sm text-red-500" role="alert">
               {errors.email.message}
             </p>
           )}
@@ -109,6 +91,8 @@ export function EmailSubscriptionForm({ productName }: EmailSubscriptionFormProp
         >
           {isSubmitting ? "Subscribing..." : "Subscribe to be notified"}
         </Button>
+
+        {fallbackUrl && <FormSendError whatsappUrl={fallbackUrl} />}
       </form>
       {showToast && (
         <Toast
@@ -119,4 +103,3 @@ export function EmailSubscriptionForm({ productName }: EmailSubscriptionFormProp
     </>
   );
 }
-

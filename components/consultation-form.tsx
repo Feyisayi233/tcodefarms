@@ -8,6 +8,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { Toast } from "@/components/ui/toast";
+import { FormSendError } from "@/components/form-send-error";
+import { submitToFormspree, whatsappFallbackUrl } from "@/lib/forms";
 import {
   Dialog,
   DialogContent,
@@ -32,6 +34,8 @@ interface ConsultationFormProps {
 
 export function ConsultationForm({ open, onOpenChange }: ConsultationFormProps) {
   const [showToast, setShowToast] = useState(false);
+  // WhatsApp link with the visitor's details, set when sending fails
+  const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const {
     register,
     handleSubmit,
@@ -42,57 +46,31 @@ export function ConsultationForm({ open, onOpenChange }: ConsultationFormProps) 
   });
 
   const onSubmit = async (data: ConsultationFormData) => {
-    try {
-      // Send to Formspree
-      const formspreeId = process.env.NEXT_PUBLIC_FORMSPREE_CONSULTATION_FORM_ID;
-      if (formspreeId) {
-        const response = await fetch(`https://formspree.io/f/${formspreeId}`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify(data),
-        });
-        
-        if (!response.ok) {
-          throw new Error(`Form submission failed: ${response.status}`);
-        }
-      }
+    setFallbackUrl(null);
+    const result = await submitToFormspree(
+      process.env.NEXT_PUBLIC_FORMSPREE_CONSULTATION_FORM_ID,
+      { ...data, _subject: `Consultation request from ${data.name}` }
+    );
 
-      // Backup to localStorage
-      if (typeof window !== "undefined") {
-        try {
-          const consultations = JSON.parse(
-            localStorage.getItem("consultations") || "[]"
-          );
-          consultations.push({
-            ...data,
-            date: new Date().toISOString(),
-          });
-          localStorage.setItem("consultations", JSON.stringify(consultations));
-        } catch (storageError) {
-          console.error("Failed to save to localStorage:", storageError);
-        }
-      }
-
+    if (result.ok) {
       setShowToast(true);
       reset();
       setTimeout(() => {
         onOpenChange(false);
         setShowToast(false);
       }, 2000);
-    } catch (error) {
-      console.error("Failed to submit consultation form:", error instanceof Error ? error.message : String(error));
-      // Still show success to user even if Formspree fails
-      // (localStorage backup will preserve the data)
-      setShowToast(true);
-      reset();
-      setTimeout(() => {
-        onOpenChange(false);
-        setShowToast(false);
-      }, 2000);
+      return;
     }
+
+    // Keep the dialog open with the visitor's input and offer WhatsApp
+    setFallbackUrl(
+      whatsappFallbackUrl("Hello Tcode Farms! I'd like to book a farm consultation:", {
+        Name: data.name,
+        Phone: data.phone,
+        "Farm size": data.farmSize,
+        Message: data.message,
+      })
+    );
   };
 
   return (
@@ -174,6 +152,8 @@ export function ConsultationForm({ open, onOpenChange }: ConsultationFormProps) 
             >
               {isSubmitting ? "Submitting..." : "Submit Consultation Request"}
             </Button>
+
+            {fallbackUrl && <FormSendError whatsappUrl={fallbackUrl} />}
           </form>
         </DialogContent>
       </Dialog>
